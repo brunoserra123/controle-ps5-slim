@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b162c"/>
+      <stop offset="50%" stop-color="#00439c"/>
+      <stop offset="100%" stop-color="#0070d1"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Silhueta estilizada PS5 Slim -->
+  <path d="M182 96 C172 180 162 296 156 416 L216 416 L222 104 Z" fill="#ffffff"/>
+  <path d="M330 96 C340 180 350 296 356 416 L296 416 L290 104 Z" fill="#e2e8f0"/>
+  <rect x="220" y="106" width="72" height="310" rx="8" fill="#0f172a"/>
+  <rect x="249" y="128" width="14" height="252" rx="7" fill="url(#glow)"/>
+  <!-- Linha divisória Slim -->
+  <line x1="164" y1="258" x2="218" y2="258" stroke="#cbd5e1" stroke-width="5"/>
+  <line x1="294" y1="258" x2="348" y2="258" stroke="#cbd5e1" stroke-width="5"/>
+  <!-- Base -->
+  <rect x="136" y="416" width="240" height="16" rx="8" fill="#0f172a" opacity="0.75"/>
+</svg>

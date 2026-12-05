@@ -22,6 +22,7 @@
   let pendingReceipt = null;
   let activeBlobUrl = null;
   let toastTimer = null;
+  let deferredInstallPrompt = null;
 
   // --- Referências DOM ---
   const els = {
@@ -83,6 +84,7 @@
     btnImportBackup: document.getElementById("btnImportBackup"),
     importFileInput: document.getElementById("importFileInput"),
     btnPrint: document.getElementById("btnPrint"),
+    btnInstallApp: document.getElementById("btnInstallApp"),
     toast: document.getElementById("toast")
   };
 
@@ -1011,10 +1013,50 @@
     });
   }
 
+  // --- PWA / Instalação como App no Android ---
+  function setupPWA() {
+    if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => {
+          console.warn("Falha ao registrar Service Worker:", err);
+        });
+      });
+    }
+
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+      if (els.btnInstallApp) {
+        els.btnInstallApp.classList.remove("hidden");
+      }
+    });
+
+    if (els.btnInstallApp) {
+      els.btnInstallApp.addEventListener("click", async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          els.btnInstallApp.classList.add("hidden");
+        }
+        deferredInstallPrompt = null;
+      });
+    }
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      if (els.btnInstallApp) {
+        els.btnInstallApp.classList.add("hidden");
+      }
+      showToast("App instalado na tela inicial!", "success");
+    });
+  }
+
   // --- Inicialização ---
   async function init() {
     els.paymentDate.value = getTodayISO();
     bindEvents();
+    setupPWA();
     await loadAllData();
     renderAll();
   }
