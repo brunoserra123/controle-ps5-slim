@@ -42,6 +42,10 @@
           </svg>
           <span>Instalar App</span>
         </button>
+        <button type="button" class="btn btn-secondary btn-drive" id="btnDriveSync" title="Conectar e sincronizar com seu Google Drive">
+          <span class="drive-dot" id="driveStatusDot" aria-hidden="true"></span>
+          <span id="driveBtnLabel">Google Drive</span>
+        </button>
         <button type="button" class="btn btn-secondary" id="btnEditGoal" title="Editar meta e valor total">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12 20h9" stroke-linecap="round"/>
@@ -245,9 +249,8 @@
     </main>
 
     <footer class="footer no-print">
-      <p>
-        Seus pagamentos e comprovantes ficam salvos apenas no seu navegador (não são enviados para a internet).
-        Use o botão <strong>Backup</strong> de vez em quando para guardar uma cópia no seu computador ou Google Drive.
+      <p id="footerSyncInfo">
+        Os dados ficam salvos neste navegador e podem ser sincronizados gratuitamente com o seu <strong>Google Drive</strong> (clique em Google Drive no topo).
       </p>
     </footer>
   </div>
@@ -311,10 +314,78 @@
     </div>
   </div>
 
+  <!-- Modal: Conectar Google Drive -->
+  <div class="modal-backdrop hidden" id="driveModal" role="dialog" aria-modal="true" aria-labelledby="driveModalTitle">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <div>
+          <h3 id="driveModalTitle">Banco de dados no Google Drive</h3>
+          <p class="modal-subtitle" id="driveModalStatus">Sincronize seus pagamentos e comprovantes entre celular e PC de graça</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="driveModal" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body-scroll">
+        <div class="drive-connected-box hidden" id="driveConnectedBox">
+          <div>
+            <strong>Conectado ao Google Drive</strong>
+            <p id="driveLastSyncText">Pasta: quanto falta pra compra ps5 slim</p>
+          </div>
+          <div class="drive-connected-actions">
+            <button type="button" class="btn btn-primary" id="btnSyncNow">Sincronizar agora</button>
+            <button type="button" class="btn btn-secondary" id="btnDisconnectDrive">Desconectar</button>
+          </div>
+        </div>
+
+        <form id="driveForm">
+          <div class="form-group">
+            <label for="driveUrlInput">URL do App da Web (Google Apps Script) *</label>
+            <input
+              type="text"
+              id="driveUrlInput"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              autocomplete="off"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="driveTokenInput">Sua senha secreta *</label>
+            <input
+              type="password"
+              id="driveTokenInput"
+              placeholder="A mesma senha definida no script"
+              autocomplete="off"
+              required
+            />
+            <small class="helper-text">Só quem tem essa senha consegue ler ou salvar dados no seu Drive.</small>
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" id="btnConnectDrive">
+            Conectar e sincronizar
+          </button>
+        </form>
+
+        <details class="drive-guide" id="driveGuideDetails" open>
+          <summary>Como ativar no seu Google Drive (grátis, leva 2 minutos)</summary>
+          <ol class="drive-steps">
+            <li>Clique no botão abaixo para copiar o código pronto do Google Drive.</li>
+            <li>Acesse <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a> na sua conta Google e clique em <strong>Novo projeto</strong>.</li>
+            <li>Apague o código que aparecer, cole o código copiado e troque <code>TROQUE_POR_UMA_SENHA_FORTE</code> por uma senha sua.</li>
+            <li>Clique em <strong>Implantar</strong> &rarr; <strong>Nova implantação</strong> &rarr; escolha tipo <strong>App da Web</strong>.</li>
+            <li>Em <em>Executar como</em> deixe <strong>Eu</strong>, e em <em>Quem pode acessar</em> escolha <strong>Qualquer pessoa</strong>.</li>
+            <li>Clique em <strong>Implantar</strong>, autorize o acesso ao seu Drive, copie a <strong>URL do app da Web</strong> e cole aqui em cima com a sua senha!</li>
+          </ol>
+          <button type="button" class="btn btn-secondary btn-full" id="btnCopyDriveScript">
+            Copiar código do Google Drive
+          </button>
+        </details>
+      </div>
+    </div>
+  </div>
+
   <!-- Notificação Toast -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script defer src="receipt-reader.js"></script>
+  <script defer src="drive-sync.js"></script>
   <script defer src="app.js"></script>
 </body>
 </html>

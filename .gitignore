@@ -1,5 +1,7 @@
-# Nunca enviar backups pessoais ou comprovantes para o GitHub
+# Nunca enviar backups pessoais, dados sincronizados ou comprovantes para o GitHub
 backup-*.json
+dados-ps5-slim.json
+comprovantes/
 *.pdf
 *.jpg
 *.jpeg

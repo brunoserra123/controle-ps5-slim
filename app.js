@@ -10,12 +10,14 @@
     title: "PS5 Slim",
     store: "",
     targetAmount: 3500,
-    monthlyTarget: 0
+    monthlyTarget: 0,
+    updatedAt: 0
   };
 
   let state = {
     goal: { ...DEFAULT_GOAL },
-    payments: []
+    payments: [],
+    deletedIds: {}
   };
 
   // Anexo atualmente selecionado no formulário
@@ -24,6 +26,8 @@
   let toastTimer = null;
   let deferredInstallPrompt = null;
   let ocrRunCounter = 0;
+  let syncInProgress = false;
+  let syncPending = false;
 
   // --- Referências DOM ---
   const els = {
@@ -91,6 +95,22 @@
     importFileInput: document.getElementById("importFileInput"),
     btnPrint: document.getElementById("btnPrint"),
     btnInstallApp: document.getElementById("btnInstallApp"),
+    btnDriveSync: document.getElementById("btnDriveSync"),
+    driveStatusDot: document.getElementById("driveStatusDot"),
+    driveBtnLabel: document.getElementById("driveBtnLabel"),
+    footerSyncInfo: document.getElementById("footerSyncInfo"),
+    driveModal: document.getElementById("driveModal"),
+    driveModalStatus: document.getElementById("driveModalStatus"),
+    driveConnectedBox: document.getElementById("driveConnectedBox"),
+    driveLastSyncText: document.getElementById("driveLastSyncText"),
+    btnSyncNow: document.getElementById("btnSyncNow"),
+    btnDisconnectDrive: document.getElementById("btnDisconnectDrive"),
+    driveForm: document.getElementById("driveForm"),
+    driveUrlInput: document.getElementById("driveUrlInput"),
+    driveTokenInput: document.getElementById("driveTokenInput"),
+    btnConnectDrive: document.getElementById("btnConnectDrive"),
+    driveGuideDetails: document.getElementById("driveGuideDetails"),
+    btnCopyDriveScript: document.getElementById("btnCopyDriveScript"),
     toast: document.getElementById("toast")
   };
 
@@ -211,12 +231,17 @@
       const db = await openDB();
       const tx = db.transaction(["settings", "payments"], "readonly");
       const goalReq = tx.objectStore("settings").get("goal");
+      const metaReq = tx.objectStore("settings").get("sync_meta");
       const paymentsReq = tx.objectStore("payments").getAll();
 
-      const [goal, payments] = await Promise.all([
+      const [goal, meta, payments] = await Promise.all([
         new Promise((res, rej) => {
           goalReq.onsuccess = () => res(goalReq.result);
           goalReq.onerror = () => rej(goalReq.error);
+        }),
+        new Promise((res, rej) => {
+          metaReq.onsuccess = () => res(metaReq.result);
+          metaReq.onerror = () => rej(metaReq.error);
         }),
         new Promise((res, rej) => {
           paymentsReq.onsuccess = () => res(paymentsReq.result || []);
@@ -225,6 +250,7 @@
       ]);
 
       state.goal = goal ? { ...DEFAULT_GOAL, ...goal } : { ...DEFAULT_GOAL };
+      state.deletedIds = meta && meta.deletedIds ? { ...meta.deletedIds } : {};
       state.payments = Array.isArray(payments) ? payments : [];
     } catch (err) {
       console.warn("Usando localStorage como fallback:", err);
@@ -232,6 +258,7 @@
         const saved = JSON.parse(localStorage.getItem(FALLBACK_STORAGE_KEY) || "null");
         if (saved) {
           state.goal = { ...DEFAULT_GOAL, ...(saved.goal || {}) };
+          state.deletedIds = saved.deletedIds || {};
           state.payments = Array.isArray(saved.payments) ? saved.payments : [];
         }
       } catch (_) {
@@ -290,12 +317,28 @@
     }
   }
 
-  async function replaceAllDataInDB(newGoal, newPayments) {
+  async function saveSyncMetaToDB(deletedIds) {
+    try {
+      const db = await openDB();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("settings", "readwrite");
+        tx.objectStore("settings").put({ id: "sync_meta", deletedIds: deletedIds || {} });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {
+      saveFallback();
+    }
+  }
+
+  async function replaceAllDataInDB(newGoal, newPayments, newDeletedIds) {
     try {
       const db = await openDB();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(["settings", "payments"], "readwrite");
-        tx.objectStore("settings").put({ ...DEFAULT_GOAL, ...newGoal, id: "goal" });
+        const settingsStore = tx.objectStore("settings");
+        settingsStore.put({ ...DEFAULT_GOAL, ...newGoal, id: "goal" });
+        settingsStore.put({ id: "sync_meta", deletedIds: newDeletedIds || {} });
         const payStore = tx.objectStore("payments");
         payStore.clear();
         for (const p of newPayments) {
@@ -639,7 +682,9 @@
       return (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0);
     });
 
-    const withReceipts = state.payments.filter((p) => Boolean(p.receipt)).length;
+    const withReceipts = state.payments.filter(
+      (p) => Boolean(p.receipt && (p.receipt.dataUrl || p.receipt.driveFileId))
+    ).length;
     if (sorted.length === 0) {
       els.historySummary.textContent = "Nenhum pagamento registrado ainda";
       els.paymentsList.innerHTML = `
@@ -666,7 +711,8 @@
       item.className = "payment-item";
 
       // Miniatura do comprovante
-      if (payment.receipt && payment.receipt.dataUrl) {
+      const hasReceipt = Boolean(payment.receipt && (payment.receipt.dataUrl || payment.receipt.driveFileId));
+      if (hasReceipt) {
         const thumbBtn = document.createElement("button");
         thumbBtn.type = "button";
         thumbBtn.className = "payment-thumb-btn";
@@ -678,11 +724,16 @@
           chip.className = "pdf-chip";
           chip.textContent = "PDF";
           thumbBtn.appendChild(chip);
-        } else {
+        } else if (payment.receipt.dataUrl) {
           const img = document.createElement("img");
           img.src = payment.receipt.dataUrl;
           img.alt = "Comprovante";
           thumbBtn.appendChild(img);
+        } else {
+          const cloudChip = document.createElement("span");
+          cloudChip.className = "cloud-chip";
+          cloudChip.textContent = "No\nDrive";
+          thumbBtn.appendChild(cloudChip);
         }
         item.appendChild(thumbBtn);
       } else {
@@ -744,7 +795,7 @@
       const actions = document.createElement("div");
       actions.className = "payment-actions no-print";
 
-      if (payment.receipt && payment.receipt.dataUrl) {
+      if (hasReceipt) {
         const btnView = document.createElement("button");
         btnView.type = "button";
         btnView.className = "btn-mini btn-mini-blue";
@@ -832,6 +883,12 @@
     const editingId = els.editingPaymentId.value;
 
     const existing = editingId ? state.payments.find((p) => p.id === editingId) : null;
+    const oldDriveFileId =
+      existing && existing.receipt && existing.receipt.driveFileId ? existing.receipt.driveFileId : null;
+    const newDriveFileId =
+      pendingReceipt && pendingReceipt.driveFileId ? pendingReceipt.driveFileId : null;
+
+    const now = Date.now();
     const payment = {
       id: existing ? existing.id : generateId(),
       amount,
@@ -839,7 +896,8 @@
       method,
       note,
       receipt: pendingReceipt ? { ...pendingReceipt } : null,
-      createdAt: existing ? existing.createdAt : Date.now()
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now
     };
 
     if (existing) {
@@ -852,6 +910,12 @@
     resetPaymentForm();
     renderAll();
     showToast(existing ? "Pagamento atualizado!" : "Pagamento registrado com sucesso!", "success");
+
+    // Se o comprovante antigo foi removido/trocado, exclui do Drive em segundo plano
+    if (oldDriveFileId && oldDriveFileId !== newDriveFileId) {
+      deleteDriveReceiptInBackground(oldDriveFileId);
+    }
+    triggerBackgroundDriveSync();
   }
 
   async function handleDeletePayment(payment) {
@@ -860,8 +924,12 @@
     );
     if (!ok) return;
 
+    const oldDriveFileId = payment.receipt && payment.receipt.driveFileId ? payment.receipt.driveFileId : null;
+
     state.payments = state.payments.filter((p) => p.id !== payment.id);
+    state.deletedIds[payment.id] = Date.now();
     await deletePaymentFromDB(payment.id);
+    await saveSyncMetaToDB(state.deletedIds);
 
     if (els.editingPaymentId.value === payment.id) {
       resetPaymentForm();
@@ -869,6 +937,11 @@
 
     renderAll();
     showToast("Pagamento excluído.");
+
+    if (oldDriveFileId) {
+      deleteDriveReceiptInBackground(oldDriveFileId);
+    }
+    triggerBackgroundDriveSync();
   }
 
   // --- Modal de Meta ---
@@ -907,13 +980,15 @@
       title,
       store,
       targetAmount,
-      monthlyTarget: monthlyTarget || 0
+      monthlyTarget: monthlyTarget || 0,
+      updatedAt: Date.now()
     };
 
     await saveGoalToDB(state.goal);
     closeModal("goalModal");
     renderAll();
     showToast("Meta atualizada!", "success");
+    triggerBackgroundDriveSync();
   }
 
   // --- Modal de Comprovante ---
@@ -937,14 +1012,31 @@
     }
   }
 
-  function openReceiptModal(payment) {
-    if (!payment.receipt || !payment.receipt.dataUrl) return;
+  async function openReceiptModal(payment) {
+    if (!payment.receipt || (!payment.receipt.dataUrl && !payment.receipt.driveFileId)) return;
     revokeActiveBlob();
 
-    const { name, type, dataUrl } = payment.receipt;
-    els.receiptModalTitle.textContent = name || "Comprovante";
+    els.receiptModalTitle.textContent = payment.receipt.name || "Comprovante";
     els.receiptModalSubtitle.textContent = `${formatBRL(payment.amount)} • ${formatDateBR(payment.date)}${payment.note ? ` • ${payment.note}` : ""}`;
+    els.receiptModal.classList.remove("hidden");
 
+    // Se o comprovante está só no Google Drive, baixa agora e salva no cache local
+    if (!payment.receipt.dataUrl && payment.receipt.driveFileId) {
+      els.receiptViewerBody.innerHTML = `<p style="color:#e2e8f0;font-weight:600;">Baixando comprovante do Google Drive...</p>`;
+      els.btnOpenReceiptTab.classList.add("hidden");
+      try {
+        const downloaded = await fetchReceiptFromDrive(payment);
+        if (!downloaded) {
+          els.receiptViewerBody.innerHTML = `<p style="color:#fca5a5;">Conecte ao Google Drive para baixar este comprovante.</p>`;
+          return;
+        }
+      } catch (err) {
+        els.receiptViewerBody.innerHTML = `<p style="color:#fca5a5;">Não foi possível baixar o comprovante do Google Drive.</p>`;
+        return;
+      }
+    }
+
+    const { name, type, dataUrl } = payment.receipt;
     els.receiptViewerBody.innerHTML = "";
     activeBlobUrl = dataUrlToBlobUrl(dataUrl);
 
@@ -966,8 +1058,6 @@
 
     els.btnDownloadReceipt.href = activeBlobUrl;
     els.btnDownloadReceipt.download = name || (type === "application/pdf" ? "comprovante.pdf" : "comprovante.jpg");
-
-    els.receiptModal.classList.remove("hidden");
   }
 
   function closeModal(modalId) {
@@ -1017,17 +1107,20 @@
       );
       if (!ok) return;
 
-      state.goal = { ...DEFAULT_GOAL, ...parsed.goal, id: "goal" };
+      state.goal = { ...DEFAULT_GOAL, ...parsed.goal, id: "goal", updatedAt: Date.now() };
+      state.deletedIds = {};
       state.payments = parsed.payments.map((p) => ({
         ...p,
         id: p.id || generateId(),
-        amount: Number(p.amount) || 0
+        amount: Number(p.amount) || 0,
+        updatedAt: p.updatedAt || Date.now()
       }));
 
-      await replaceAllDataInDB(state.goal, state.payments);
+      await replaceAllDataInDB(state.goal, state.payments, state.deletedIds);
       resetPaymentForm();
       renderAll();
       showToast("Backup restaurado com sucesso!", "success");
+      triggerBackgroundDriveSync();
     } catch (err) {
       showToast("Não foi possível importar este arquivo de backup.", "error");
     } finally {
@@ -1111,7 +1204,8 @@
       btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
     });
 
-    [els.goalModal, els.receiptModal].forEach((modal) => {
+    [els.goalModal, els.receiptModal, els.driveModal].forEach((modal) => {
+      if (!modal) return;
       modal.addEventListener("click", (e) => {
         if (e.target === modal) closeModal(modal.id);
       });
@@ -1121,8 +1215,282 @@
       if (e.key === "Escape") {
         closeModal("goalModal");
         closeModal("receiptModal");
+        closeModal("driveModal");
       }
     });
+
+    // Google Drive Sync
+    if (els.btnDriveSync) {
+      els.btnDriveSync.addEventListener("click", openDriveModal);
+    }
+    if (els.driveForm) {
+      els.driveForm.addEventListener("submit", handleDriveConnectSubmit);
+    }
+    if (els.btnSyncNow) {
+      els.btnSyncNow.addEventListener("click", () => syncWithDrive({ silent: false }));
+    }
+    if (els.btnDisconnectDrive) {
+      els.btnDisconnectDrive.addEventListener("click", handleDisconnectDrive);
+    }
+    if (els.btnCopyDriveScript) {
+      els.btnCopyDriveScript.addEventListener("click", handleCopyDriveScript);
+    }
+    window.addEventListener("online", () => {
+      triggerBackgroundDriveSync();
+    });
+  }
+
+  // --- Sincronização com Google Drive ---
+  function formatTimeShort(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function updateDriveUI(statusOverride) {
+    if (!window.DriveSync || !els.driveStatusDot) return;
+    const cfg = window.DriveSync.getConfig();
+
+    els.driveStatusDot.className = "drive-dot";
+    if (!cfg) {
+      els.driveBtnLabel.textContent = "Google Drive";
+      els.driveConnectedBox.classList.add("hidden");
+      els.driveForm.classList.remove("hidden");
+      els.driveGuideDetails.open = true;
+      els.driveModalStatus.textContent =
+        "Sincronize seus pagamentos e comprovantes entre celular e PC de graça";
+      els.footerSyncInfo.innerHTML =
+        'Os dados ficam salvos neste navegador e podem ser sincronizados gratuitamente com o seu <strong>Google Drive</strong> (clique em Google Drive no topo).';
+      return;
+    }
+
+    if (statusOverride === "syncing") {
+      els.driveStatusDot.classList.add("syncing");
+      els.driveBtnLabel.textContent = "Sincronizando...";
+    } else if (statusOverride === "error") {
+      els.driveStatusDot.classList.add("error");
+      els.driveBtnLabel.textContent = "Drive (offline)";
+    } else {
+      els.driveStatusDot.classList.add("connected");
+      els.driveBtnLabel.textContent = "Drive ativo";
+    }
+
+    const syncTime = cfg.lastSyncAt ? ` • Última sinc.: ${formatTimeShort(cfg.lastSyncAt)}` : "";
+    els.driveConnectedBox.classList.remove("hidden");
+    els.driveForm.classList.add("hidden");
+    els.driveGuideDetails.open = false;
+    els.driveLastSyncText.textContent = `Pasta: ${cfg.folderName || "quanto falta pra compra ps5 slim"}${syncTime}`;
+    els.driveModalStatus.textContent = "Sincronização automática ativada na sua conta Google";
+    els.footerSyncInfo.innerHTML =
+      `Conectado ao seu <strong>Google Drive</strong> (pasta <em>${cfg.folderName || "quanto falta pra compra ps5 slim"}</em>)${syncTime}.`;
+  }
+
+  function openDriveModal() {
+    if (!window.DriveSync) return;
+    const cfg = window.DriveSync.getConfig();
+    if (cfg) {
+      els.driveUrlInput.value = cfg.url || "";
+      els.driveTokenInput.value = cfg.token || "";
+    }
+    updateDriveUI();
+    els.driveModal.classList.remove("hidden");
+  }
+
+  async function handleCopyDriveScript() {
+    if (!window.DriveSync) return;
+    const code = window.DriveSync.APPS_SCRIPT_TEMPLATE;
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast("Código copiado! Cole no script.google.com.", "success");
+    } catch (_) {
+      // Fallback para navegadores sem clipboard API
+      const ta = document.createElement("textarea");
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      showToast("Código copiado! Cole no script.google.com.", "success");
+    }
+  }
+
+  async function handleDriveConnectSubmit(event) {
+    event.preventDefault();
+    if (!window.DriveSync) return;
+
+    const url = els.driveUrlInput.value.trim();
+    const token = els.driveTokenInput.value.trim();
+
+    if (!window.DriveSync.isValidAppsScriptUrl(url)) {
+      showToast("Cole a URL completa terminada em /exec gerada pelo Google Apps Script.", "error");
+      els.driveUrlInput.focus();
+      return;
+    }
+
+    if (!token) {
+      showToast("Digite a senha secreta que você colocou no script.", "error");
+      els.driveTokenInput.focus();
+      return;
+    }
+
+    els.btnConnectDrive.disabled = true;
+    els.btnConnectDrive.textContent = "Conectando ao Drive...";
+
+    try {
+      const ping = await window.DriveSync.callApi({ url, token }, "ping");
+      window.DriveSync.saveConfig({
+        url,
+        token,
+        folderName: ping.folderName || "quanto falta pra compra ps5 slim",
+        lastSyncAt: null
+      });
+      await syncWithDrive({ silent: false });
+      closeModal("driveModal");
+    } catch (err) {
+      showToast(err && err.message ? err.message : "Erro ao conectar ao Google Drive.", "error");
+    } finally {
+      els.btnConnectDrive.disabled = false;
+      els.btnConnectDrive.textContent = "Conectar e sincronizar";
+    }
+  }
+
+  function handleDisconnectDrive() {
+    if (!window.DriveSync) return;
+    const ok = window.confirm(
+      "Desconectar deste navegador? Seus arquivos continuam seguros no Google Drive e neste aparelho."
+    );
+    if (!ok) return;
+    window.DriveSync.clearConfig();
+    updateDriveUI();
+    showToast("Google Drive desconectado deste navegador.");
+  }
+
+  function triggerBackgroundDriveSync() {
+    if (!window.DriveSync || !window.DriveSync.getConfig()) return;
+    if (!navigator.onLine) {
+      updateDriveUI("error");
+      return;
+    }
+    syncWithDrive({ silent: true });
+  }
+
+  async function deleteDriveReceiptInBackground(fileId) {
+    if (!window.DriveSync || !fileId) return;
+    const cfg = window.DriveSync.getConfig();
+    if (!cfg || !navigator.onLine) return;
+    try {
+      await window.DriveSync.callApi(cfg, "deleteReceipt", { fileId });
+    } catch (_) {}
+  }
+
+  async function fetchReceiptFromDrive(payment) {
+    if (!window.DriveSync || !payment || !payment.receipt || !payment.receipt.driveFileId) return false;
+    const cfg = window.DriveSync.getConfig();
+    if (!cfg) return false;
+
+    const res = await window.DriveSync.callApi(cfg, "getReceipt", {
+      fileId: payment.receipt.driveFileId
+    });
+
+    if (res && res.receipt && res.receipt.dataUrl) {
+      payment.receipt = {
+        ...payment.receipt,
+        dataUrl: res.receipt.dataUrl,
+        type: res.receipt.type || payment.receipt.type,
+        size: res.receipt.size || payment.receipt.size
+      };
+      await savePaymentToDB(payment);
+      renderPaymentsList();
+      return true;
+    }
+    return false;
+  }
+
+  async function prefetchMissingDriveThumbnails() {
+    const missing = state.payments.filter(
+      (p) => p.receipt && p.receipt.driveFileId && !p.receipt.dataUrl && p.receipt.type !== "application/pdf"
+    );
+    for (const payment of missing.slice(0, 6)) {
+      try {
+        await fetchReceiptFromDrive(payment);
+      } catch (_) {
+        break;
+      }
+    }
+  }
+
+  async function syncWithDrive({ silent = false } = {}) {
+    if (!window.DriveSync) return;
+    const cfg = window.DriveSync.getConfig();
+    if (!cfg) return;
+
+    if (syncInProgress) {
+      syncPending = true;
+      return;
+    }
+
+    syncInProgress = true;
+    updateDriveUI("syncing");
+
+    try {
+      // 1. Puxa estado atual do Drive
+      const remoteRes = await window.DriveSync.callApi(cfg, "load");
+
+      // 2. Mescla com dados locais sem perder pagamentos recentes
+      const merged = window.DriveSync.mergeStates(state, remoteRes.data, DEFAULT_GOAL);
+      state.goal = merged.goal;
+      state.payments = merged.payments;
+      state.deletedIds = merged.deletedIds;
+
+      // 3. Envia comprovantes novos (que têm dataUrl local mas ainda não têm driveFileId)
+      for (const payment of state.payments) {
+        if (payment.receipt && payment.receipt.dataUrl && !payment.receipt.driveFileId) {
+          const uploadRes = await window.DriveSync.callApi(cfg, "uploadReceipt", {
+            paymentId: payment.id,
+            receipt: payment.receipt
+          });
+          if (uploadRes && uploadRes.receipt && uploadRes.receipt.driveFileId) {
+            payment.receipt.driveFileId = uploadRes.receipt.driveFileId;
+          }
+        }
+      }
+
+      // 4. Salva estado mesclado no IndexedDB local
+      await replaceAllDataInDB(state.goal, state.payments, state.deletedIds);
+
+      // 5. Grava JSON leve (sem binários base64) no Drive
+      const cloudPayload = {
+        version: 1,
+        goal: state.goal,
+        payments: state.payments.map((p) => window.DriveSync.stripReceiptBinaryForCloud(p)),
+        deletedIds: state.deletedIds
+      };
+      await window.DriveSync.callApi(cfg, "saveData", { data: cloudPayload });
+
+      cfg.lastSyncAt = Date.now();
+      window.DriveSync.saveConfig(cfg);
+      updateDriveUI("connected");
+      renderAll();
+
+      if (!silent) {
+        showToast("Sincronizado com o Google Drive!", "success");
+      }
+
+      // 6. Baixa miniaturas de comprovantes novos vindos de outro aparelho em segundo plano
+      prefetchMissingDriveThumbnails();
+    } catch (err) {
+      console.warn("Erro na sincronização com Drive:", err);
+      updateDriveUI("error");
+      if (!silent) {
+        showToast(err && err.message ? err.message : "Erro ao sincronizar com o Google Drive.", "error");
+      }
+    } finally {
+      syncInProgress = false;
+      if (syncPending) {
+        syncPending = false;
+        syncWithDrive({ silent: true });
+      }
+    }
   }
 
   // --- PWA / Instalação como App no Android ---
@@ -1171,6 +1539,8 @@
     setupPWA();
     await loadAllData();
     renderAll();
+    updateDriveUI();
+    triggerBackgroundDriveSync();
   }
 
   init();
