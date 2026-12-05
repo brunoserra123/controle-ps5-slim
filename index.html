@@ -140,7 +140,39 @@
           <input type="hidden" id="editingPaymentId" value="" />
 
           <div class="form-group">
-            <label for="paymentAmount">Valor pago (R$) *</label>
+            <label for="receiptInput">1. Anexar comprovante (lê o valor automaticamente)</label>
+            <div class="dropzone" id="receiptDropzone" tabindex="0" role="button" aria-label="Selecionar ou arrastar comprovante">
+              <input type="file" id="receiptInput" accept="image/*,.pdf,application/pdf" hidden />
+              <div class="dropzone-placeholder" id="dropzonePlaceholder">
+                <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span><strong>Clique para anexar</strong> ou arraste o comprovante aqui</span>
+                <small>Print do Pix, foto (JPG/PNG) ou PDF — lê o valor sozinho</small>
+              </div>
+              <div class="dropzone-preview hidden" id="dropzonePreview">
+                <div class="preview-thumb" id="previewThumb"></div>
+                <div class="preview-meta">
+                  <strong id="previewFileName">comprovante.jpg</strong>
+                  <small id="previewFileSize">120 KB</small>
+                </div>
+                <button type="button" class="btn-icon-remove" id="btnRemoveReceipt" title="Remover anexo">&times;</button>
+              </div>
+            </div>
+
+            <!-- Status da leitura automática do comprovante -->
+            <div class="ocr-status hidden" id="ocrStatus" aria-live="polite">
+              <div class="ocr-status-row">
+                <span class="ocr-spinner hidden" id="ocrSpinner" aria-hidden="true"></span>
+                <span class="ocr-message" id="ocrMessage"></span>
+                <button type="button" class="btn-link ocr-retry hidden" id="btnRetryOcr">Ler de novo</button>
+              </div>
+              <div class="ocr-candidates hidden" id="ocrCandidates"></div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="paymentAmount">2. Valor pago (R$) *</label>
             <div class="input-prefix">
               <span>R$</span>
               <input
@@ -152,7 +184,7 @@
                 required
               />
             </div>
-            <small class="helper-text" id="amountPercentPreview">Digite o valor pago para ver quanto ele soma na meta.</small>
+            <small class="helper-text" id="amountPercentPreview">Anexe o comprovante ou digite o valor para ver quanto ele soma na meta.</small>
           </div>
 
           <div class="form-row">
@@ -182,28 +214,6 @@
               placeholder="Ex: Parcela de Dezembro, entrada na loja..."
               maxlength="120"
             />
-          </div>
-
-          <div class="form-group">
-            <label for="receiptInput">Anexar comprovante (Imagem ou PDF)</label>
-            <div class="dropzone" id="receiptDropzone" tabindex="0" role="button" aria-label="Selecionar ou arrastar comprovante">
-              <input type="file" id="receiptInput" accept="image/*,.pdf,application/pdf" hidden />
-              <div class="dropzone-placeholder" id="dropzonePlaceholder">
-                <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span><strong>Clique para anexar</strong> ou arraste o comprovante aqui</span>
-                <small>JPG, PNG, WEBP ou PDF</small>
-              </div>
-              <div class="dropzone-preview hidden" id="dropzonePreview">
-                <div class="preview-thumb" id="previewThumb"></div>
-                <div class="preview-meta">
-                  <strong id="previewFileName">comprovante.jpg</strong>
-                  <small id="previewFileSize">120 KB</small>
-                </div>
-                <button type="button" class="btn-icon-remove" id="btnRemoveReceipt" title="Remover anexo">&times;</button>
-              </div>
-            </div>
           </div>
 
           <button type="submit" class="btn btn-primary btn-full" id="btnSubmitPayment">
@@ -304,6 +314,7 @@
   <!-- Notificação Toast -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
+  <script defer src="receipt-reader.js"></script>
   <script defer src="app.js"></script>
 </body>
 </html>

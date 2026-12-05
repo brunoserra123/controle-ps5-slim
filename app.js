@@ -23,6 +23,7 @@
   let activeBlobUrl = null;
   let toastTimer = null;
   let deferredInstallPrompt = null;
+  let ocrRunCounter = 0;
 
   // --- Referências DOM ---
   const els = {
@@ -60,6 +61,11 @@
     previewFileName: document.getElementById("previewFileName"),
     previewFileSize: document.getElementById("previewFileSize"),
     btnRemoveReceipt: document.getElementById("btnRemoveReceipt"),
+    ocrStatus: document.getElementById("ocrStatus"),
+    ocrSpinner: document.getElementById("ocrSpinner"),
+    ocrMessage: document.getElementById("ocrMessage"),
+    btnRetryOcr: document.getElementById("btnRetryOcr"),
+    ocrCandidates: document.getElementById("ocrCandidates"),
 
     paymentsList: document.getElementById("paymentsList"),
     historySummary: document.getElementById("historySummary"),
@@ -407,8 +413,107 @@
         };
       }
       renderReceiptPreview();
+      analyzePendingReceipt();
     } catch (err) {
       showToast("Erro ao processar o comprovante.", "error");
+    }
+  }
+
+  function hideOcrStatus() {
+    ocrRunCounter++;
+    els.ocrStatus.className = "ocr-status hidden";
+    els.ocrSpinner.classList.add("hidden");
+    els.btnRetryOcr.classList.add("hidden");
+    els.ocrCandidates.classList.add("hidden");
+    els.ocrCandidates.innerHTML = "";
+    els.ocrMessage.textContent = "";
+  }
+
+  function applyDetectedAmount(amount) {
+    els.paymentAmount.value = formatInputCurrency(amount);
+    els.paymentAmount.classList.remove("input-autofilled");
+    void els.paymentAmount.offsetWidth;
+    els.paymentAmount.classList.add("input-autofilled");
+    updateAmountPreview();
+
+    els.ocrCandidates.querySelectorAll(".ocr-chip").forEach((chip) => {
+      chip.classList.toggle("active", Number(chip.dataset.amount) === amount);
+    });
+  }
+
+  async function analyzePendingReceipt() {
+    if (!pendingReceipt || !window.ReceiptReader) return;
+
+    const currentRun = ++ocrRunCounter;
+    els.ocrStatus.className = "ocr-status";
+    els.ocrSpinner.classList.remove("hidden");
+    els.btnRetryOcr.classList.add("hidden");
+    els.ocrCandidates.classList.add("hidden");
+    els.ocrCandidates.innerHTML = "";
+    els.ocrMessage.textContent = "Lendo valor do comprovante...";
+
+    try {
+      const result = await window.ReceiptReader.readReceipt(pendingReceipt, {
+        goalTargetAmount: Number(state.goal.targetAmount) || 0,
+        onProgress: (msg) => {
+          if (currentRun !== ocrRunCounter) return;
+          els.ocrMessage.textContent = msg;
+        }
+      });
+
+      if (currentRun !== ocrRunCounter) return;
+
+      els.ocrSpinner.classList.add("hidden");
+      els.btnRetryOcr.classList.remove("hidden");
+
+      if (result.amount) {
+        applyDetectedAmount(result.amount);
+
+        const extras = [];
+        if (result.date) {
+          els.paymentDate.value = result.date;
+          extras.push(`data ${formatDateBR(result.date)}`);
+        }
+        if (result.method) {
+          els.paymentMethod.value = result.method;
+          extras.push(result.method);
+        }
+
+        const extraSuffix = extras.length > 0 ? ` (${extras.join(" • ")})` : "";
+        els.ocrStatus.className = "ocr-status ocr-success";
+        els.ocrMessage.textContent = `Valor lido: ${formatBRL(result.amount)}${extraSuffix}. Confira se está certinho!`;
+
+        if (result.candidates && result.candidates.length > 1) {
+          els.ocrCandidates.innerHTML = "";
+          const label = document.createElement("span");
+          label.className = "ocr-candidates-label";
+          label.textContent = "Outros valores no comprovante:";
+          els.ocrCandidates.appendChild(label);
+
+          for (const candidate of result.candidates) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = `ocr-chip${candidate === result.amount ? " active" : ""}`;
+            chip.dataset.amount = String(candidate);
+            chip.textContent = formatBRL(candidate);
+            chip.addEventListener("click", () => applyDetectedAmount(candidate));
+            els.ocrCandidates.appendChild(chip);
+          }
+          els.ocrCandidates.classList.remove("hidden");
+        }
+      } else {
+        els.ocrStatus.className = "ocr-status ocr-warn";
+        els.ocrMessage.textContent =
+          "Não consegui identificar o valor automaticamente neste comprovante. Digite o valor manualmente abaixo.";
+      }
+    } catch (err) {
+      if (currentRun !== ocrRunCounter) return;
+      console.warn("Erro na leitura automática:", err);
+      els.ocrSpinner.classList.add("hidden");
+      els.btnRetryOcr.classList.remove("hidden");
+      els.ocrStatus.className = "ocr-status ocr-warn";
+      els.ocrMessage.textContent =
+        "Não foi possível ler automaticamente (verifique a internet). Você pode digitar o valor manualmente.";
     }
   }
 
@@ -684,6 +789,7 @@
     pendingReceipt = null;
     els.receiptInput.value = "";
     renderReceiptPreview();
+    hideOcrStatus();
     els.formHeading.textContent = "Registrar pagamento";
     els.btnSubmitPayment.textContent = "Salvar pagamento";
     els.btnCancelEdit.classList.add("hidden");
@@ -699,6 +805,7 @@
     pendingReceipt = payment.receipt ? { ...payment.receipt } : null;
     els.receiptInput.value = "";
     renderReceiptPreview();
+    hideOcrStatus();
 
     els.formHeading.textContent = "Editar pagamento";
     els.btnSubmitPayment.textContent = "Atualizar pagamento";
@@ -959,6 +1066,11 @@
       pendingReceipt = null;
       els.receiptInput.value = "";
       renderReceiptPreview();
+      hideOcrStatus();
+    });
+
+    els.btnRetryOcr.addEventListener("click", () => {
+      analyzePendingReceipt();
     });
 
     ["dragenter", "dragover"].forEach((evt) => {

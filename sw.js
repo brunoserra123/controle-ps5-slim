@@ -1,8 +1,9 @@
-const CACHE_NAME = "ps5-slim-pwa-v1";
+const CACHE_NAME = "ps5-slim-pwa-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./receipt-reader.js",
   "./app.js",
   "./manifest.webmanifest",
   "./icons/favicon.svg",
