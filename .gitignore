@@ -1,0 +1,10 @@
+# Nunca enviar backups pessoais ou comprovantes para o GitHub
+backup-*.json
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.webp
+desktop.ini
+Thumbs.db
+.DS_Store
