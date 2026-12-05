@@ -105,6 +105,9 @@
     driveLastSyncText: document.getElementById("driveLastSyncText"),
     btnSyncNow: document.getElementById("btnSyncNow"),
     btnDisconnectDrive: document.getElementById("btnDisconnectDrive"),
+    driveQrCard: document.getElementById("driveQrCard"),
+    driveQrContainer: document.getElementById("driveQrContainer"),
+    btnCopyMagicLink: document.getElementById("btnCopyMagicLink"),
     driveForm: document.getElementById("driveForm"),
     driveUrlInput: document.getElementById("driveUrlInput"),
     driveTokenInput: document.getElementById("driveTokenInput"),
@@ -1235,6 +1238,9 @@
     if (els.btnCopyDriveScript) {
       els.btnCopyDriveScript.addEventListener("click", handleCopyDriveScript);
     }
+    if (els.btnCopyMagicLink) {
+      els.btnCopyMagicLink.addEventListener("click", handleCopyMagicLink);
+    }
     window.addEventListener("online", () => {
       triggerBackgroundDriveSync();
     });
@@ -1255,10 +1261,11 @@
     if (!cfg) {
       els.driveBtnLabel.textContent = "Google Drive";
       els.driveConnectedBox.classList.add("hidden");
+      if (els.driveQrCard) els.driveQrCard.classList.add("hidden");
       els.driveForm.classList.remove("hidden");
-      els.driveGuideDetails.open = true;
+      els.driveGuideDetails.open = false;
       els.driveModalStatus.textContent =
-        "Sincronize seus pagamentos e comprovantes entre celular e PC de graça";
+        "Digite sua senha para puxar seus pagamentos e comprovantes do Google Drive";
       els.footerSyncInfo.innerHTML =
         'Os dados ficam salvos neste navegador e podem ser sincronizados gratuitamente com o seu <strong>Google Drive</strong> (clique em Google Drive no topo).';
       return;
@@ -1277,6 +1284,7 @@
 
     const syncTime = cfg.lastSyncAt ? ` • Última sinc.: ${formatTimeShort(cfg.lastSyncAt)}` : "";
     els.driveConnectedBox.classList.remove("hidden");
+    if (els.driveQrCard) els.driveQrCard.classList.remove("hidden");
     els.driveForm.classList.add("hidden");
     els.driveGuideDetails.open = false;
     els.driveLastSyncText.textContent = `Pasta: ${cfg.folderName || "quanto falta pra compra ps5 slim"}${syncTime}`;
@@ -1285,32 +1293,104 @@
       `Conectado ao seu <strong>Google Drive</strong> (pasta <em>${cfg.folderName || "quanto falta pra compra ps5 slim"}</em>)${syncTime}.`;
   }
 
+  async function renderDriveQrIfConnected() {
+    if (!window.DriveSync || !els.driveQrContainer) return;
+    const cfg = window.DriveSync.getConfig();
+    if (!cfg) {
+      els.driveQrContainer.innerHTML = "";
+      return;
+    }
+    const magicUrl = window.DriveSync.buildMagicConnectUrl(cfg);
+    els.driveQrContainer.innerHTML = `<span style="font-size:0.8rem;color:#64748b;">Gerando QR Code...</span>`;
+    try {
+      await window.DriveSync.renderQrCodeSvg(els.driveQrContainer, magicUrl);
+    } catch (_) {
+      els.driveQrContainer.innerHTML = `<span style="font-size:0.8rem;color:#64748b;">Use o botão abaixo para copiar o link rápido.</span>`;
+    }
+  }
+
   function openDriveModal() {
     if (!window.DriveSync) return;
     const cfg = window.DriveSync.getConfig();
+    els.driveUrlInput.value = (cfg && cfg.url) || window.DriveSync.DEFAULT_DRIVE_URL || "";
     if (cfg) {
-      els.driveUrlInput.value = cfg.url || "";
       els.driveTokenInput.value = cfg.token || "";
     }
     updateDriveUI();
     els.driveModal.classList.remove("hidden");
+    if (cfg) {
+      renderDriveQrIfConnected();
+    } else {
+      els.driveTokenInput.focus();
+    }
   }
 
-  async function handleCopyDriveScript() {
-    if (!window.DriveSync) return;
-    const code = window.DriveSync.APPS_SCRIPT_TEMPLATE;
+  async function copyTextSafe(text, successMsg) {
     try {
-      await navigator.clipboard.writeText(code);
-      showToast("Código copiado! Cole no script.google.com.", "success");
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg, "success");
     } catch (_) {
-      // Fallback para navegadores sem clipboard API
       const ta = document.createElement("textarea");
-      ta.value = code;
+      ta.value = text;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand("copy");
       ta.remove();
-      showToast("Código copiado! Cole no script.google.com.", "success");
+      showToast(successMsg, "success");
+    }
+  }
+
+  async function handleCopyDriveScript() {
+    if (!window.DriveSync) return;
+    await copyTextSafe(
+      window.DriveSync.APPS_SCRIPT_TEMPLATE,
+      "Código copiado! Cole no script.google.com."
+    );
+  }
+
+  async function handleCopyMagicLink() {
+    if (!window.DriveSync) return;
+    const cfg = window.DriveSync.getConfig();
+    if (!cfg) return;
+    const magicUrl = window.DriveSync.buildMagicConnectUrl(cfg);
+    await copyTextSafe(
+      magicUrl,
+      "Link copiado! Envie para você no WhatsApp e abra no celular."
+    );
+  }
+
+  async function connectDriveCredentials(url, token, { silentSuccess = false } = {}) {
+    const ping = await window.DriveSync.callApi({ url, token }, "ping");
+    window.DriveSync.saveConfig({
+      url,
+      token,
+      folderName: ping.folderName || "quanto falta pra compra ps5 slim",
+      lastSyncAt: null
+    });
+    await syncWithDrive({ silent: silentSuccess });
+  }
+
+  async function tryAutoConnectFromHash() {
+    if (!window.DriveSync || !window.location.hash) return false;
+    const creds = window.DriveSync.decodeConnectHash(window.location.hash);
+    if (!creds) return false;
+
+    // Remove o hash com a senha da barra de endereço imediatamente
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (_) {}
+
+    showToast("Conectando ao seu Google Drive...", "info");
+    try {
+      await connectDriveCredentials(creds.url, creds.token, { silentSuccess: true });
+      showToast("Conectado ao Google Drive! Seus dados foram carregados.", "success");
+      return true;
+    } catch (err) {
+      showToast(
+        err && err.message ? err.message : "Não foi possível conectar pelo link.",
+        "error"
+      );
+      return false;
     }
   }
 
@@ -1318,17 +1398,16 @@
     event.preventDefault();
     if (!window.DriveSync) return;
 
-    const url = els.driveUrlInput.value.trim();
+    const url = (els.driveUrlInput.value || window.DriveSync.DEFAULT_DRIVE_URL || "").trim();
     const token = els.driveTokenInput.value.trim();
 
     if (!window.DriveSync.isValidAppsScriptUrl(url)) {
-      showToast("Cole a URL completa terminada em /exec gerada pelo Google Apps Script.", "error");
-      els.driveUrlInput.focus();
+      showToast("URL do Google Apps Script inválida.", "error");
       return;
     }
 
     if (!token) {
-      showToast("Digite a senha secreta que você colocou no script.", "error");
+      showToast("Digite a sua senha secreta do Drive.", "error");
       els.driveTokenInput.focus();
       return;
     }
@@ -1337,20 +1416,13 @@
     els.btnConnectDrive.textContent = "Conectando ao Drive...";
 
     try {
-      const ping = await window.DriveSync.callApi({ url, token }, "ping");
-      window.DriveSync.saveConfig({
-        url,
-        token,
-        folderName: ping.folderName || "quanto falta pra compra ps5 slim",
-        lastSyncAt: null
-      });
-      await syncWithDrive({ silent: false });
+      await connectDriveCredentials(url, token, { silentSuccess: false });
       closeModal("driveModal");
     } catch (err) {
       showToast(err && err.message ? err.message : "Erro ao conectar ao Google Drive.", "error");
     } finally {
       els.btnConnectDrive.disabled = false;
-      els.btnConnectDrive.textContent = "Conectar e sincronizar";
+      els.btnConnectDrive.textContent = "Entrar e puxar meus dados";
     }
   }
 
@@ -1540,7 +1612,10 @@
     await loadAllData();
     renderAll();
     updateDriveUI();
-    triggerBackgroundDriveSync();
+    const connectedByLink = await tryAutoConnectFromHash();
+    if (!connectedByLink) {
+      triggerBackgroundDriveSync();
+    }
   }
 
   init();

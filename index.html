@@ -336,42 +336,59 @@
           </div>
         </div>
 
+        <!-- QR Code + Link rápido para conectar o celular sem digitar nada -->
+        <div class="drive-qr-card hidden" id="driveQrCard">
+          <h4>Conectar no celular em 1 toque</h4>
+          <p class="drive-qr-desc">
+            Aponte a câmera do celular para o QR Code abaixo (ou copie o link para enviar no seu WhatsApp). Ele já abre conectado e puxa seus dados na hora!
+          </p>
+          <div class="drive-qr-box" id="driveQrContainer" aria-label="QR Code de conexão rápida"></div>
+          <button type="button" class="btn btn-secondary btn-full" id="btnCopyMagicLink">
+            Copiar link rápido para o celular
+          </button>
+        </div>
+
         <form id="driveForm">
           <div class="form-group">
-            <label for="driveUrlInput">URL do App da Web (Google Apps Script) *</label>
-            <input
-              type="text"
-              id="driveUrlInput"
-              placeholder="https://script.google.com/macros/s/.../exec"
-              autocomplete="off"
-              required
-            />
-          </div>
-          <div class="form-group">
-            <label for="driveTokenInput">Sua senha secreta *</label>
+            <label for="driveTokenInput">Sua senha do Google Drive *</label>
             <input
               type="password"
               id="driveTokenInput"
-              placeholder="A mesma senha definida no script"
-              autocomplete="off"
+              placeholder="Digite sua senha secreta"
+              autocomplete="current-password"
               required
             />
-            <small class="helper-text">Só quem tem essa senha consegue ler ou salvar dados no seu Drive.</small>
+            <small class="helper-text">A URL do seu Google Drive já vem pronta — basta digitar sua senha para puxar seus pagamentos e comprovantes.</small>
           </div>
+
+          <details class="drive-advanced">
+            <summary>Configuração avançada (URL do Google Apps Script)</summary>
+            <div class="form-group" style="margin-top: 10px; margin-bottom: 4px;">
+              <label for="driveUrlInput">URL do App da Web (/exec)</label>
+              <input
+                type="text"
+                id="driveUrlInput"
+                placeholder="https://script.google.com/macros/s/.../exec"
+                autocomplete="off"
+                required
+              />
+            </div>
+          </details>
+
           <button type="submit" class="btn btn-primary btn-full" id="btnConnectDrive">
-            Conectar e sincronizar
+            Entrar e puxar meus dados
           </button>
         </form>
 
-        <details class="drive-guide" id="driveGuideDetails" open>
-          <summary>Como ativar no seu Google Drive (grátis, leva 2 minutos)</summary>
+        <details class="drive-guide" id="driveGuideDetails">
+          <summary>Como criar seu próprio script no Google Drive (opcional)</summary>
           <ol class="drive-steps">
             <li>Clique no botão abaixo para copiar o código pronto do Google Drive.</li>
             <li>Acesse <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a> na sua conta Google e clique em <strong>Novo projeto</strong>.</li>
             <li>Apague o código que aparecer, cole o código copiado e troque <code>TROQUE_POR_UMA_SENHA_FORTE</code> por uma senha sua.</li>
             <li>Clique em <strong>Implantar</strong> &rarr; <strong>Nova implantação</strong> &rarr; escolha tipo <strong>App da Web</strong>.</li>
             <li>Em <em>Executar como</em> deixe <strong>Eu</strong>, e em <em>Quem pode acessar</em> escolha <strong>Qualquer pessoa</strong>.</li>
-            <li>Clique em <strong>Implantar</strong>, autorize o acesso ao seu Drive, copie a <strong>URL do app da Web</strong> e cole aqui em cima com a sua senha!</li>
+            <li>Clique em <strong>Implantar</strong>, autorize o acesso ao seu Drive, copie a <strong>URL do app da Web</strong> e cole em Configuração avançada acima.</li>
           </ol>
           <button type="button" class="btn btn-secondary btn-full" id="btnCopyDriveScript">
             Copiar código do Google Drive

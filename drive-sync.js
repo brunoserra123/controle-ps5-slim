@@ -2,6 +2,10 @@
   "use strict";
 
   const CONFIG_KEY = "ps5_slim_drive_config_v1";
+  const DEFAULT_DRIVE_URL =
+    "https://script.google.com/macros/s/AKfycbwUXkLfClKcNQ_I8exv-tsol5sJlnRt3V0mtnUdwdKxrtVGzu5V_sLRKY6agTXUibVQ/exec";
+  const QR_CDN = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js";
+  let qrScriptPromise = null;
 
   const APPS_SCRIPT_TEMPLATE = `const SENHA_SECRETA = "TROQUE_POR_UMA_SENHA_FORTE";
 const NOME_PASTA = "quanto falta pra compra ps5 slim";
@@ -179,24 +183,87 @@ function doPost(e) {
     return /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/i.test(String(url || "").trim());
   }
 
+  function encodeConnectHash(config) {
+    const json = JSON.stringify({ u: config.url, t: config.token });
+    const bytes = new TextEncoder().encode(json);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decodeConnectHash(hashStr) {
+    const match = String(hashStr || "").match(/conectar=([A-Za-z0-9\-_]+)/);
+    if (!match) return null;
+    try {
+      let b64 = match[1].replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const json = new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(json);
+      if (parsed && parsed.u && parsed.t && isValidAppsScriptUrl(parsed.u)) {
+        return { url: String(parsed.u).trim(), token: String(parsed.t).trim() };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function buildMagicConnectUrl(config) {
+    const base = `${window.location.origin}${window.location.pathname}`;
+    return `${base}#conectar=${encodeConnectHash(config)}`;
+  }
+
+  function loadQrLibrary() {
+    if (typeof root.qrcode === "function") return Promise.resolve();
+    if (qrScriptPromise) return qrScriptPromise;
+    qrScriptPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = QR_CDN;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        qrScriptPromise = null;
+        reject(new Error("Não foi possível carregar gerador de QR Code."));
+      };
+      document.head.appendChild(s);
+    });
+    return qrScriptPromise;
+  }
+
+  async function renderQrCodeSvg(containerEl, text) {
+    await loadQrLibrary();
+    const qr = root.qrcode(0, "M");
+    qr.addData(text);
+    qr.make();
+    containerEl.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
+  }
+
   async function callApi(config, action, payload = {}) {
     if (!config || !config.url || !config.token) {
       throw new Error("Google Drive não configurado.");
     }
 
     // Usa text/plain para evitar preflight CORS no Google Apps Script
-    const response = await fetch(config.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8"
-      },
-      body: JSON.stringify({
-        action,
-        token: config.token,
-        ...payload
-      }),
-      redirect: "follow"
-    });
+    let response;
+    try {
+      response = await fetch(config.url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8"
+        },
+        body: JSON.stringify({
+          action,
+          token: config.token,
+          ...payload
+        }),
+        redirect: "follow"
+      });
+    } catch (_) {
+      throw new Error(
+        "Sem conexão com o Google Drive. Verifique sua internet e tente novamente."
+      );
+    }
 
     if (!response.ok) {
       throw new Error(`Erro de conexão com o Drive (HTTP ${response.status}).`);
@@ -310,11 +377,16 @@ function doPost(e) {
   }
 
   const api = {
+    DEFAULT_DRIVE_URL,
     APPS_SCRIPT_TEMPLATE,
     getConfig,
     saveConfig,
     clearConfig,
     isValidAppsScriptUrl,
+    encodeConnectHash,
+    decodeConnectHash,
+    buildMagicConnectUrl,
+    renderQrCodeSvg,
     callApi,
     stripReceiptBinaryForCloud,
     mergeStates
